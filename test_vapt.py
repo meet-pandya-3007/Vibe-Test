@@ -184,6 +184,11 @@ if __name__ == "__main__":
     assert "VAPT_MODEL=claude" in txt and "VAPT_MODEL=old" not in txt
     assert "OTHER=keep" in txt and "# comment" in txt and "ANTHROPIC_API_KEY=sk-x" in txt
 
+    # a usable report is produced even when the scan is incomplete and there is no analysis
+    down = {"complete": False, "error": "unreachable: connection refused", "findings": []}
+    rep_down = vapt.build_report("http://t", {"http://t": down}, "_No analysis_", "m", found_map)
+    assert "INCOMPLETE" in rep_down and "None reported" in rep_down and "Site map" in rep_down
+
     # model picker
     profiles = json.loads(vapt.MODELS_FILE.read_text(encoding="utf-8"))
     for name, p in profiles.items():
