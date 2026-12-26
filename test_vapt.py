@@ -1,13 +1,17 @@
 """Self-check: failed scans must not look clean, false alarms must be
 labelled, and the model picker works.
 Run: python test_vapt.py   (needs no nuclei and no model)"""
+import html
 import http.server
 import json
 import os
+import pathlib
+import tempfile
 import threading
 
 import re
 import vapt
+from urllib.parse import parse_qsl, urlsplit
 ORIG_RUN_NUCLEI = vapt.run_nuclei
 from owasp import BY_CWE, TOP10, categories
 
@@ -141,6 +145,44 @@ if __name__ == "__main__":
     hc = kat_cmd[1]
     assert {"-headless", "-system-chrome", "-no-sandbox"} <= set(hc)  # render in Chrome, run as root
     assert "-aff" not in hc and hc[hc.index("-cs") + 1] == "^" + re.escape("http://127.0.0.1:8080")
+
+    # http_request: scope-checked, read-only, body capped for the model's context
+    vapt.fetch = lambda url, limit: (200, {"Server": "nginx", "Content-Type": "text/html"}, "X" * 9000)
+    hr = vapt.dispatch("http_request", {"target": "http://t/a"}, ["t"], {})
+    assert hr["status"] == 200 and hr["server"] == "nginx" and len(hr["body"]) == 4000
+    assert "error" in vapt.dispatch("http_request", {"target": "http://evil/a"}, ["t"], {})
+
+    # reflection: the verdict is decided by code, not the model
+    def refl_get(u):  # echo q unescaped, r HTML-escaped, s not at all
+        q = dict(parse_qsl(urlsplit(u).query))
+        return 200, {}, f"hi {q.get('q', '')} {html.escape(q.get('r', ''))} end"
+    leads = vapt.reflection_leads("http://t/s?q=1&r=2&s=3", refl_get)
+    assert {"param": "q", "reflects": "unescaped"} in leads
+    assert {"param": "r", "reflects": "escaped"} in leads
+    assert not any(ld["param"] == "s" for ld in leads)
+    assert vapt.reflection_leads("http://t/s", refl_get) == []  # no params, nothing sent
+
+    # check_reflection is active-only; confirmed unescaped hits reach LEADS and the report
+    vapt.LEADS.clear()
+    vapt.ACTIVE = False
+    assert "REFUSED" in vapt.dispatch("check_reflection", {"target": "http://t/s?q=1"}, ["t"], {})["error"]
+    vapt.ACTIVE = True
+    vapt.fetch = lambda url, limit: refl_get(url)
+    out = vapt.dispatch("check_reflection", {"target": "http://t/s?q=1&r=2"}, ["t"], {})
+    assert any(ld["reflects"] == "unescaped" for ld in out["leads"])
+    assert vapt.LEADS == [{"url": "http://t/s?q=1&r=2", "param": "q"}]
+    rep = vapt.build_report("http://t", {"http://t": one_scan}, "x", "m", found_map)
+    assert "Confirmed injection points" in rep and "| http://t/s?q=1&amp;r=2 | q |" in rep
+    vapt.LEADS.clear()
+    vapt.ACTIVE = False
+
+    # setup wizard's .env writer: rewrite a key in place, keep the rest
+    envp = pathlib.Path(tempfile.mkdtemp()) / ".env"
+    envp.write_text("# comment\nVAPT_MODEL=old\nOTHER=keep\n", encoding="utf-8")
+    vapt.set_env_var(str(envp), {"VAPT_MODEL": "claude", "ANTHROPIC_API_KEY": "sk-x"})
+    txt = envp.read_text(encoding="utf-8")
+    assert "VAPT_MODEL=claude" in txt and "VAPT_MODEL=old" not in txt
+    assert "OTHER=keep" in txt and "# comment" in txt and "ANTHROPIC_API_KEY=sk-x" in txt
 
     # model picker
     profiles = json.loads(vapt.MODELS_FILE.read_text(encoding="utf-8"))

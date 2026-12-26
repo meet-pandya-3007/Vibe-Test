@@ -25,6 +25,15 @@ nuclei from its [releases page](https://github.com/projectdiscovery/nuclei/relea
 
 ## Choose a model
 
+Quickest: the setup wizard lists the profiles, saves your choice and API key to `.env`,
+and tests the connection.
+
+```bash
+.venv/bin/python vapt.py setup
+```
+
+Or edit `.env` by hand. The profiles:
+
 | Profile | Model | Needs |
 |---|---|---|
 | `local` (default) | `vibe-check` on Ollama | Ollama, see below |
@@ -59,6 +68,21 @@ Add the host to `scope.txt`, then:
 ```
 
 The report goes to `reports/`. The exit code is non-zero if the scan did not finish.
+
+## How the agent tests
+
+The model is given the recon site map (pages, forms, inputs, endpoints) and drives the
+tools; the code decides what each tool is allowed to do. It can:
+
+- `probe` / `http_request` — read a URL (GET only, no redirects, in scope).
+- `scan` — run nuclei.
+- `check_reflection` — **only with `--active`**: inject a unique marker into each query
+  parameter and report which reflect it **unescaped**. The verdict is decided in code, not
+  by the model, and confirmed points get their own "Confirmed injection points" table in
+  the report.
+
+Every tool call goes through `scope.safe_target()`, so the model can never reach a host
+that isn't in `scope.txt`.
 
 ## Recon
 
