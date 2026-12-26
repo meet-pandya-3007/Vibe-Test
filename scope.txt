@@ -1,0 +1,9 @@
+# Authorized targets - ONE host per line. Subdomains of an entry are included.
+# NOTHING is scanned unless it matches a line here (fail closed).
+# Only add hosts you own or have WRITTEN authorization to test.
+#
+# Example legal test target (Acunetix public test site) - uncomment to use:
+# testphp.vulnweb.com
+
+127.0.0.1
+localhost

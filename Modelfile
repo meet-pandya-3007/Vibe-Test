@@ -1,0 +1,4 @@
+# Small fixed context for low-memory machines. Without this, Ollama uses its
+# global context setting; at 262144 tokens this model reserves 36 GB of RAM.
+FROM qwen3-vl:4b-instruct
+PARAMETER num_ctx 8192
