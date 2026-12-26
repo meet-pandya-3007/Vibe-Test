@@ -15,6 +15,7 @@ nuclei -update-templates
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 cp .env.example .env
+cp scope.txt.example scope.txt   # your private target list (gitignored, never committed)
 ```
 
 Run `nuclei -update-templates` as your normal user, not with sudo: templates are
